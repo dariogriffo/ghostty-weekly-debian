@@ -52,21 +52,31 @@ RUN git checkout $GHOSTTY_SHA
 # sed is a no-op if upstream has already fixed this.
 RUN sed -i 's/linkSystemLibrary2("bzip2", dynamic_link_opts)/linkSystemLibrary2("bz2", dynamic_link_opts)/' build.zig
 
-RUN zig build --summary all --prefix ./zig-out/usr \
-    -Doptimize=ReleaseFast -Dcpu=baseline -Dpie=true -Demit-docs \
-    -Dversion-string="$ZIG_VERSION_STRING" \
-    -Dstrip=false \
-    -fsys=fontconfig \
-    -Dlib-version-string=$LIBGHOSTTY_VT_VERSION
+# zig 0.17.0 occasionally crashes mid-build ("General protection exception",
+# exit 134): the 2026-12-04 forky build died that way and the identical rerun
+# passed. One retry, reusing the cache, keeps the weekly cron from failing on
+# it; a real compile error fails both attempts.
+RUN for attempt in 1 2; do \
+      zig build --summary all --prefix ./zig-out/usr \
+        -Doptimize=ReleaseFast -Dcpu=baseline -Dpie=true -Demit-docs \
+        -Dversion-string="$ZIG_VERSION_STRING" \
+        -Dstrip=false \
+        -fsys=fontconfig \
+        -Dlib-version-string=$LIBGHOSTTY_VT_VERSION && exit 0; \
+      echo "zig build failed (attempt $attempt)"; \
+    done; exit 1
 
 # Since upstream 184b01ab (2026-11-04) an app build no longer installs
 # libghostty-vt; only a library build (-Demit-lib-vt) does, and that mode skips
 # the app. Build it separately into its own prefix so the two never mix.
-RUN zig build --summary all --prefix ./zig-out-vt/usr \
-    -Demit-lib-vt \
-    -Doptimize=ReleaseFast -Dcpu=baseline \
-    -Dstrip=false \
-    -Dlib-version-string=$LIBGHOSTTY_VT_VERSION
+RUN for attempt in 1 2; do \
+      zig build --summary all --prefix ./zig-out-vt/usr \
+        -Demit-lib-vt \
+        -Doptimize=ReleaseFast -Dcpu=baseline \
+        -Dstrip=false \
+        -Dlib-version-string=$LIBGHOSTTY_VT_VERSION && exit 0; \
+      echo "zig build -Demit-lib-vt failed (attempt $attempt)"; \
+    done; exit 1
 
 # ---------------------------------------------------------------------------
 # Stage package: ghostty-tip (binary + resources; excludes libghostty-vt artifacts)
